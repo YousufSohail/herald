@@ -4,12 +4,16 @@ Notifications from your Next.js sites to your phone and inbox: contact forms, si
 
 ## Install
 
-`npm i github:TayyabTech/herald`, or copy `src/` into the site as `lib/herald/`. Because the repo is private, installing from GitHub on Vercel needs a token, so copying is simpler.
+```bash
+npm i @yousufsohail/herald
+```
+
+Next.js 13.4+ with the App Router, or any server with Node 18+ for `notify()`.
 
 ## Send anything
 
 ```ts
-import { notify } from "@tayyabtech/herald";
+import { notify } from "@yousufsohail/herald";
 
 await notify({ title: "New signup · example.com", fields: { Email: email, Plan: "Free" } });
 await notify({ title: "Checkout failed", body: err.message }, { only: ["telegram"] });
@@ -22,7 +26,7 @@ await notify({ title: "Checkout failed", body: err.message }, { only: ["telegram
 Route, e.g. `app/api/contact/route.ts`:
 
 ```ts
-import { createContactHandler } from "@tayyabtech/herald";
+import { createContactHandler } from "@yousufsohail/herald";
 export const POST = createContactHandler({ title: "New message · example.com" });
 ```
 
@@ -30,7 +34,7 @@ Form, with your own markup:
 
 ```tsx
 "use client";
-import { useContactForm, Honeypot } from "@tayyabtech/herald/client";
+import { useContactForm, Honeypot } from "@yousufsohail/herald/client";
 
 export function ContactForm() {
   const { state, onSubmit } = useContactForm("/api/contact/");
@@ -60,7 +64,7 @@ Spam protection: a hidden honeypot field, a minimum fill time (bots submit insta
 `app/api/daily-summary/route.ts`:
 
 ```ts
-import { notify } from "@tayyabtech/herald";
+import { notify } from "@yousufsohail/herald";
 
 export async function GET(req: Request) {
   if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return new Response("no", { status: 401 });
@@ -81,3 +85,7 @@ Cron times are UTC. Set `CRON_SECRET` in Vercel and it is sent with every cron c
 | Email via Resend | `RESEND_API_KEY`, `HERALD_EMAIL_TO`, `HERALD_EMAIL_FROM` | Free up to 3,000 a month and 100 a day, 3 domains. The sender must be on a domain verified in Resend. |
 
 The older `CONTACT_*` names still work. The official WhatsApp Cloud API is left out on purpose: since October 2026 Meta charges per message even inside the 24-hour window. Any other service is one more `Channel` (`{ name, send(event) }`) passed via `channels`.
+
+## License
+
+MIT

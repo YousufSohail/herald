@@ -1,16 +1,50 @@
 {
-  "name": "@tayyabtech/herald",
+  "name": "@yousufsohail/herald",
   "version": "0.1.0",
   "description": "Site notifications to Telegram, WhatsApp and email: contact forms, alerts, daily summaries.",
-  "type": "module",
-  "license": "UNLICENSED",
-  "private": true,
-  "files": ["dist"],
-  "exports": {
-    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./client": { "types": "./dist/client.d.ts", "import": "./dist/client.js" }
+  "keywords": [
+    "nextjs",
+    "contact-form",
+    "notifications",
+    "telegram",
+    "whatsapp",
+    "resend"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YousufSohail/herald.git"
   },
-  "scripts": { "build": "tsc", "prepare": "tsc" },
-  "peerDependencies": { "react": ">=18" },
-  "devDependencies": { "@types/react": "^19.3.3", "@types/node": "^26.6.11", "typescript": "^5.9.0", "react": "^19.3.1" }
+  "homepage": "https://github.com/YousufSohail/herald#readme",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "rm -rf dist && tsc"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.11",
+    "typescript": "^5.9.0",
+    "react": "^19.3.1"
+  }
 }
