@@ -22,9 +22,3 @@ export async function record(store: Store, site: string, id: string, updates: De
     catch (err) { if (i) console.error(`[herald] could not record deliveries of ${id}:`, err instanceof Error ? err.message : err); }
   }
 }
-
-/** Suspected spam goes by email only when there is email, so a bot can't cost you paid messages. */
-export const spamChannels = (channels: Channel[]) => {
-  const email = channels.filter((c) => c.name === "email");
-  return email.length ? email : channels;
-};

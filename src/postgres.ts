@@ -2,7 +2,7 @@
 import type { Query } from "./schema.js";
 import type { Store, SummaryItem } from "./store.js";
 
-export { migrate, addSite, schemaStatements, type Query } from "./schema.js";
+export { migrate, addSite, addPortal, portalStatements, schemaStatements, type Query } from "./schema.js";
 
 export type PostgresOptions = {
   /** Defaults to HERALD_DATABASE_URL, then DATABASE_URL. Needs @neondatabase/serverless and a Neon database. */
@@ -85,21 +85,23 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
          update herald.deliveries d set attempts = d.attempts + 1, leased_until = now() + ${LEASE}
          from due, herald.submissions s
          where d.submission_id = due.submission_id and d.channel = due.channel and s.id = d.submission_id
-         returning d.submission_id, d.channel, d.attempts, s.event,
+         returning d.submission_id, d.channel, d.attempts, d.round, s.event,
            exists (select 1 from herald.deliveries o where o.submission_id = d.submission_id and o.status = 'delivered') as delivered_elsewhere`,
         [site, channels, limit, maxAttempts]);
-      return rows.map((r) => ({ submissionId: r.submission_id, channel: r.channel, attempts: Number(r.attempts), event: r.event, deliveredElsewhere: r.delivered_elsewhere }));
+      return rows.map((r) => ({ submissionId: r.submission_id, channel: r.channel, attempts: Number(r.attempts), round: Number(r.round), event: r.event, deliveredElsewhere: r.delivered_elsewhere }));
     },
 
     async summary(site, since) {
       const undelivered = `from herald.submissions s where s.site = $1 and s.spam is null and s.created_at > now() - interval '30 days'
         and s.created_at < now() - ${LEASE}
         and not exists (select 1 from herald.deliveries d where d.submission_id = s.id and d.status = 'delivered')`;
-      const [counts, recent, missing, missingItems, channels] = await Promise.all([
+      const [counts, recent, spamItems, missing, missingItems, channels] = await Promise.all([
         query(`select count(*) filter (where spam is null) as received, count(*) filter (where spam is not null) as spam
                from herald.submissions where site = $1 and created_at > $2::timestamptz`, [site, since.toISOString()]),
         query(`select name, email, created_at from herald.submissions
                where site = $1 and spam is null and created_at > $2::timestamptz order by created_at desc limit 20`, [site, since.toISOString()]),
+        query(`select name, email, created_at from herald.submissions
+               where site = $1 and spam is not null and created_at > $2::timestamptz order by created_at desc limit 20`, [site, since.toISOString()]),
         query(`select count(*) as n ${undelivered}`, [site]),
         query(`select s.name, s.email, s.created_at ${undelivered} order by s.created_at desc limit 20`, [site]),
         query(`select d.channel, count(*) filter (where d.status = 'pending') as pending, count(*) filter (where d.status = 'failed') as failed,
@@ -111,7 +113,7 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
                group by d.channel order by d.channel`, [site]),
       ]);
       return {
-        received: Number(counts[0].received), spam: Number(counts[0].spam), recent: recent.map(item),
+        received: Number(counts[0].received), spam: Number(counts[0].spam), recent: recent.map(item), spamItems: spamItems.map(item),
         undelivered: Number(missing[0].n), undeliveredItems: missingItems.map(item),
         channels: channels.map((c) => ({ channel: c.channel, pending: Number(c.pending), failed: Number(c.failed), unconfirmed: Number(c.unconfirmed), lastError: c.last_error })),
       };
@@ -137,6 +139,15 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
            and (s.spam is not null or exists (select 1 from herald.deliveries d where d.submission_id = s.id and d.status = 'delivered'))
          returning s.id`, [site, days]);
       return rows.length;
+    },
+
+    async settings(site) {
+      const [row] = await query(`select settings from herald.sites where site = $1`, [site]);
+      return row?.settings ?? null;
+    },
+
+    async report(site, info) {
+      await query(`update herald.sites set reported = $2::jsonb, seen_at = now() where site = $1`, [site, JSON.stringify(info)]);
     },
   };
 }

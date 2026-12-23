@@ -1,4 +1,5 @@
 // What Herald needs from storage. src/postgres.ts is the built-in implementation.
+import type { SiteSettings } from "./settings.js";
 import type { HeraldEvent } from "./types.js";
 
 export type Submission = {
@@ -29,6 +30,8 @@ export type ClaimedDelivery = {
   channel: string;
   /** Including the attempt this claim is for. */
   attempts: number;
+  /** 0, then one more each time someone presses "Send again", so the service doesn't drop it as a repeat. */
+  round: number;
   event: HeraldEvent;
   /** True when another channel already delivered this enquiry. */
   deliveredElsewhere: boolean;
@@ -38,6 +41,7 @@ export type SummaryItem = { name: string; email: string; createdAt: Date };
 export type Summary = {
   received: number;
   spam: number;
+  spamItems: SummaryItem[];
   /** The newest real enquiries of the period, at most 20. */
   recent: SummaryItem[];
   /** Enquiries of the last 30 days that no channel has delivered. At most 20 listed. */
@@ -46,6 +50,8 @@ export type Summary = {
   /** Problems per channel, last 30 days. */
   channels: { channel: string; pending: number; failed: number; unconfirmed: number; lastError: string | null }[];
 };
+
+export type SiteReport = { channels: { name: string; canChangeRecipient: boolean }[] };
 
 export interface Store {
   /**
@@ -64,4 +70,7 @@ export interface Store {
   finishDigest(site: string, day: string, sent: boolean): Promise<void>;
   /** Deletes enquiries older than this many days, except real ones that no channel delivered. */
   prune(site: string, days: number): Promise<number>;
+  settings(site: string): Promise<SiteSettings | null>;
+  /** Tells the portal that the scheduled job ran and which channels this site has keys for. */
+  report(site: string, info: SiteReport): Promise<void>;
 }

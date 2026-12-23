@@ -2,7 +2,8 @@
 //   export const GET = createCronHandler({ store: postgresStore() });
 import { channelsFromEnv } from "./channels.js";
 import { deliver, type SendOptions } from "./deliver.js";
-import { MAX_ATTEMPTS, record, spamChannels, toUpdate } from "./dispatch.js";
+import { MAX_ATTEMPTS, record, toUpdate } from "./dispatch.js";
+import { applySettings, loadSettings, spamChannels, type SpamMode } from "./settings.js";
 import { resolveSite } from "./site.js";
 import type { ClaimedDelivery, Store, Summary, SummaryItem } from "./store.js";
 import type { Channel, HeraldEvent } from "./types.js";
@@ -39,6 +40,7 @@ export function digestEvent(site: string, s: Summary): HeraldEvent {
   const problems = s.channels.filter((c) => c.pending || c.failed || c.unconfirmed);
   const parts = [
     s.received ? `New enquiries:\n${list(s.recent, s.received)}` : "No new enquiries. Herald is running.",
+    s.spam ? `Suspected spam, worth a quick look:\n${list(s.spamItems, s.spam)}` : "",
     s.undelivered ? `NOT DELIVERED BY ANY CHANNEL, please answer these:\n${list(s.undeliveredItems, s.undelivered)}` : "",
     problems.length ? `Channel problems in the last 30 days:\n${problems.map((c) =>
       `- ${c.channel}: ${[c.pending && `${c.pending} waiting`, c.failed && `${c.failed} failed`, c.unconfirmed && `${c.unconfirmed} unconfirmed`].filter(Boolean).join(", ")}${c.lastError ? ` (${c.lastError})` : ""}`).join("\n")}` : "",
@@ -56,17 +58,17 @@ export function createCronHandler(opts: CronOptions) {
   const { store, budgetMs = 40_000 } = opts;
   if (opts.retentionDays !== undefined && !(opts.retentionDays >= 30)) throw new Error("[herald] retentionDays must be at least 30");
 
-  async function retry(site: string, channels: Channel[], deadline: number) {
+  async function retry(site: string, channels: Channel[], spam: SpamMode | undefined, deadline: number) {
     let retried = 0, delivered = 0;
     if (!channels.length) return { retried, delivered };
     const names = channels.map((c) => c.name);
-    await store.enqueueMissing(site, names, spamChannels(channels).map((c) => c.name));
+    await store.enqueueMissing(site, names, spamChannels(channels, spam).map((c) => c.name));
     while (Date.now() < deadline) {
       const batch = await store.claim(site, names, { limit: 5, maxAttempts: MAX_ATTEMPTS });
       if (!batch.length) break;
       const results = await Promise.all(batch.map(async (d: ClaimedDelivery) => {
         const channel = channels.find((c) => c.name === d.channel)!;
-        const r = await deliver(channel, d.event, d.submissionId, opts.send);
+        const r = await deliver(channel, d.event, d.round ? `${d.submissionId}-again-${d.round}` : d.submissionId, opts.send);
         await record(store, site, d.submissionId, [toUpdate(r, { channel, attempts: d.attempts, deliveredElsewhere: d.deliveredElsewhere })]);
         return r.ok;
       }));
@@ -76,10 +78,10 @@ export function createCronHandler(opts: CronOptions) {
     return { retried, delivered };
   }
 
-  async function digest(site: string, channels: Channel[]): Promise<CronResult["digest"]> {
+  async function digest(site: string, channels: Channel[], hourUtc?: number): Promise<CronResult["digest"]> {
     if (opts.digest === false) return "off";
     const now = new Date();
-    if (now.getUTCHours() < (opts.digest?.hourUtc ?? 5)) return "not_due";
+    if (now.getUTCHours() < (hourUtc ?? opts.digest?.hourUtc ?? 5)) return "not_due";
     const day = now.toISOString().slice(0, 10);
     const claim = await store.claimDigest(site, day);
     if (!claim) return "not_due";
@@ -105,12 +107,15 @@ export function createCronHandler(opts: CronOptions) {
     const site = resolveSite(opts.site);
     if (!site) return Response.json({ ok: false, error: "HERALD_SITE is not set" }, { status: 503 });
 
-    const channels = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
+    const configured = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
+    const settings = await loadSettings(store, site, { fresh: true });
+    const channels = applySettings(configured, settings);
     const result: CronResult = { ok: true, retried: 0, delivered: 0, digest: "not_due", pruned: 0 };
     try {
-      Object.assign(result, await retry(site, channels, Date.now() + budgetMs));
-      result.digest = await digest(site, channels);
+      Object.assign(result, await retry(site, channels, settings.spam, Date.now() + budgetMs));
+      result.digest = await digest(site, channels, settings.digestHourUtc);
       if (opts.retentionDays) result.pruned = await store.prune(site, opts.retentionDays);
+      await store.report(site, { channels: configured.map((c) => ({ name: c.name, canChangeRecipient: !!c.withRecipient })) });
     } catch (err) {
       result.ok = false;
       result.error = "storage_failed";

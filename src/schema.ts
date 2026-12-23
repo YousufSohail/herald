@@ -8,11 +8,13 @@ export type Query = (text: string, params?: unknown[]) => Promise<Record<string,
 /** Safe to run again. */
 export const schemaStatements: string[] = [
   `create schema if not exists herald`,
-  // settings is reserved for the Herald portal.
+  // settings is written by the Herald portal, reported by the site's scheduled job.
   `create table if not exists herald.sites (
   site text primary key check (site ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
   db_role text unique,
   settings jsonb not null default '{}',
+  reported jsonb,
+  seen_at timestamptz,
   created_at timestamptz not null default now()
 )`,
   `create table if not exists herald.submissions (
@@ -24,7 +26,8 @@ export const schemaStatements: string[] = [
   message text not null,
   data jsonb not null,
   event jsonb not null,
-  spam text
+  spam text,
+  handled_at timestamptz
 )`,
   `create index if not exists submissions_site_created on herald.submissions (site, created_at desc)`,
   `create table if not exists herald.deliveries (
@@ -33,6 +36,7 @@ export const schemaStatements: string[] = [
   channel text not null,
   status text not null default 'pending' check (status in ('pending', 'delivered', 'failed', 'unconfirmed')),
   attempts int not null default 0,
+  round int not null default 0,
   last_error text,
   next_attempt_at timestamptz not null default now(),
   leased_until timestamptz,
@@ -49,9 +53,22 @@ export const schemaStatements: string[] = [
   leased_until timestamptz,
   primary key (site, day)
 )`,
+  // Portal sign-in attempts: for the rate limit, and so that a one-time code works once.
+  `create table if not exists herald.portal_attempts (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  ip text not null,
+  ok boolean not null default false,
+  code_step bigint unique
+)`,
+  `alter table herald.portal_attempts enable row level security`,
   `create or replace function herald.current_site() returns text language sql stable security definer set search_path = pg_catalog
 as $$ select site from herald.sites where db_role = session_user $$`,
   `alter table herald.sites enable row level security`,
+  `drop policy if exists own_site_read on herald.sites`,
+  `create policy own_site_read on herald.sites for select using (site = (select herald.current_site()))`,
+  `drop policy if exists own_site_report on herald.sites`,
+  `create policy own_site_report on herald.sites for update using (site = (select herald.current_site())) with check (site = (select herald.current_site()))`,
   ...["submissions", "deliveries", "digests"].flatMap((t) => [
     `alter table herald.${t} enable row level security`,
     `drop policy if exists own_site_read on herald.${t}`,
@@ -90,8 +107,35 @@ export async function addSite(query: Query, site: string, opts: { rotate?: boole
   await query(`insert into herald.sites (site, db_role) values ($1, $2) on conflict (site) do update set db_role = excluded.db_role`, [site, role]);
   for (const grant of [
     `grant usage on schema herald to "${role}"`,
+    `grant select (site, settings), update (reported, seen_at) on herald.sites to "${role}"`,
     `grant select, insert, delete on herald.submissions to "${role}"`,
     `grant select, insert, update on herald.deliveries, herald.digests to "${role}"`,
   ]) await query(grant);
   return { role, password };
+}
+
+/** The dash keeps it apart from site logins, whose names never have one. */
+export const PORTAL_ROLE = "herald-portal";
+
+/** What the portal's login may do: read everything, change settings, flag enquiries and queue deliveries. */
+export const portalStatements: string[] = [
+  `grant usage on schema herald to "${PORTAL_ROLE}"`,
+  `grant select (site, settings, reported, seen_at, created_at), update (settings) on herald.sites to "${PORTAL_ROLE}"`,
+  `grant select, update (handled_at, spam) on herald.submissions to "${PORTAL_ROLE}"`,
+  `grant select, insert, update on herald.deliveries to "${PORTAL_ROLE}"`,
+  `grant select on herald.digests to "${PORTAL_ROLE}"`,
+  `grant select, insert, update, delete on herald.portal_attempts to "${PORTAL_ROLE}"`,
+  ...["sites", "submissions", "deliveries", "digests", "portal_attempts"].flatMap((t) => [
+    `drop policy if exists portal on herald.${t}`,
+    `create policy portal on herald.${t} to "${PORTAL_ROLE}" using (true) with check (true)`,
+  ]),
+];
+
+export async function addPortal(query: Query, opts: { rotate?: boolean } = {}): Promise<{ role: string; password: string }> {
+  const password = newPassword();
+  const [existing] = await query(`select 1 from pg_roles where rolname = $1`, [PORTAL_ROLE]);
+  if (existing && !opts.rotate) throw new Error("The portal login already exists. Use --rotate to give it a new password.");
+  await query(`${existing ? "alter" : "create"} role "${PORTAL_ROLE}" login password '${password}'`);
+  for (const statement of portalStatements) await query(statement);
+  return { role: PORTAL_ROLE, password };
 }

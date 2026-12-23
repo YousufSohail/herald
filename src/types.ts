@@ -24,6 +24,8 @@ export type Channel = {
   send(e: HeraldEvent, ctx?: SendContext): Promise<void>;
   /** True when the service drops a repeat of the same ctx.id, so retrying after a timeout can't send twice. */
   idempotent?: boolean;
+  /** Same channel, other recipient. Lets the Herald portal change who is notified. */
+  withRecipient?(to: string): Channel;
 };
 
 export type NotifyResult = { ok: boolean; delivered: string[]; failed: string[] };

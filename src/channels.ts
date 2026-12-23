@@ -56,6 +56,7 @@ export function resendEmail(apiKey: string, to: string, from: string): Channel {
   return {
     name: "email",
     idempotent: true,
+    withRecipient: (other) => resendEmail(apiKey, other, from),
     async send(e, ctx) {
       const send = async (replyTo?: string) => {
         const mail = { from, to: recipients, reply_to: replyTo, subject: e.title.replace(/\s+/g, " ").trim(), text: format(e) || e.title, html: formatHtml(e) };
@@ -97,6 +98,7 @@ export type WhatsAppCloudOptions = {
 export function whatsappCloud(o: WhatsAppCloudOptions): Channel {
   return {
     name: "whatsapp-cloud",
+    withRecipient: (to) => whatsappCloud({ ...o, to }),
     async send(e, ctx) {
       const details = Object.entries(e.fields ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n");
       const values = [param(e.title, 150), param(details, 350), param([e.body, e.url].filter(Boolean).join("\n"), 350)];
@@ -120,6 +122,7 @@ export function whatsappCloud(o: WhatsAppCloudOptions): Channel {
 export function telegram(token: string, chatId: string): Channel {
   return {
     name: "telegram",
+    withRecipient: (to) => telegram(token, to),
     async send(e, ctx) {
       const res = await post(`https://api.telegram.org/bot${token}/sendMessage`, {},
         { chat_id: chatId, text: cut(`${e.title}\n\n${format(e)}`.trim(), 4000), disable_web_page_preview: true }, ctx?.signal);

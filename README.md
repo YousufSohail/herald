@@ -81,6 +81,8 @@ npx herald setup                # create or update the tables
 npx herald add-site my-site     # prints HERALD_SITE and HERALD_DATABASE_URL for that site
 ```
 
+For the Herald portal, `npx herald add-portal` prints its own login, which can read every site but only change settings, flags and deliveries.
+
 `npx herald add-site my-site --rotate` replaces a site's password. `npx herald sql` prints the table set-up instead of running it. Tables live in their own `herald` schema.
 
 `postgresStore()` reads `HERALD_DATABASE_URL`, then `DATABASE_URL`, and uses Neon's HTTP driver. For any other Postgres, pass a driver:
@@ -123,6 +125,10 @@ Each run:
 **Duplicates:** Resend drops a repeated email for 24 hours. WhatsApp and Telegram can't, so if one of them times out and another channel has delivered, Herald doesn't try it again and lists it as unconfirmed in the summary. If nothing has delivered, it does retry: a possible duplicate is better than a lost lead.
 
 **What "delivered" means:** the service accepted the message. Bounces and later WhatsApp failures are only visible in Resend and Meta.
+
+## Settings from the portal
+
+The Herald portal (a separate app) can switch channels off per site, change who receives them, choose how suspected spam reaches you (email, daily summary only, or every channel) and set the summary hour. Keys stay in env vars, and so do the defaults: if the settings can't be read, Herald uses the last ones it knew, then the env vars. Switching every channel off is ignored.
 
 ## Send anything
 

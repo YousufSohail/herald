@@ -3,8 +3,9 @@
 // With a store, the enquiry is saved first and the visitor sees success even if every notification fails.
 import { channelsFromEnv } from "./channels.js";
 import { deliver, withTimeout, type SendOptions } from "./deliver.js";
-import { record, spamChannels, toUpdate } from "./dispatch.js";
+import { record, toUpdate } from "./dispatch.js";
 import { HONEYPOT, readForm } from "./form.js";
+import { applySettings, loadSettings, spamChannels } from "./settings.js";
 import { resolveSite } from "./site.js";
 import type { Store, Submission } from "./store.js";
 import type { Channel, HeraldEvent } from "./types.js";
@@ -123,21 +124,22 @@ export function createContactHandler(opts: ContactOptions = {}) {
     if (spam) fields["Possible spam"] = spam;
     const event: HeraldEvent = { title: `${spam ? "Possible spam · " : ""}${title} · ${name}`, body: message || "(no message)", fields, replyTo: email };
 
-    let channels = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
-    if (spam) channels = spamChannels(channels);
+    const { store } = opts;
+    const site = store ? resolveSite(opts.site) : null;
+    const settings = store && site ? await loadSettings(store, site) : {};
+    const all = applySettings((typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv(), settings);
+    const channels = spam ? spamChannels(all, settings.spam) : all;
 
     const { _t, _elapsed, _id, ...data } = body;
     const id = await submissionId(_id, data);
-    const sendAll = (e: HeraldEvent) => Promise.all(channels.map((c) => deliver(c, e, id, opts.send)));
+    const sendAll = (e: HeraldEvent, to = channels) => Promise.all(to.map((c) => deliver(c, e, id, opts.send)));
 
-    const { store } = opts;
     if (store) {
-      const site = resolveSite(opts.site);
       const saved = site ? await save(store, { id, site, name, email, message, data, event, spam }, channels.map((c) => c.name)) : null;
       if (!site) console.error("[herald] enquiry not saved: set HERALD_SITE or the site option");
       if (saved && !saved.created) return json({ ok: true }, 200); // sent twice by the browser: already handled
       if (saved) {
-        if (!channels.length) console.error("[herald] enquiry saved, but no channel is configured to notify you");
+        if (!all.length) console.error("[herald] enquiry saved, but no channel is configured to notify you");
         const task = async () => {
           const results = await sendAll(event);
           await record(store, site!, id, results.map((r) => toUpdate(r, {
@@ -156,8 +158,9 @@ export function createContactHandler(opts: ContactOptions = {}) {
     }
 
     // Nothing is stored, so the visitor may only see success once a channel has the message.
-    if (!channels.length) return json({ ok: false, error: "not_configured" }, 503);
-    const results = await sendAll(store ? { ...event, fields: { ...fields, Warning: "This enquiry could not be saved to the database. This message may be the only copy." } } : event);
+    const direct = channels.length ? channels : spamChannels(all);
+    if (!direct.length) return json({ ok: false, error: "not_configured" }, 503);
+    const results = await sendAll(store ? { ...event, fields: { ...fields, Warning: "This enquiry could not be saved to the database. This message may be the only copy." } } : event, direct);
     return results.some((r) => r.ok) ? json({ ok: true }, 200) : json({ ok: false, error: "delivery_failed" }, 502);
   };
 }

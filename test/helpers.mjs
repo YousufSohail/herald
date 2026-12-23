@@ -1,5 +1,5 @@
 // Database for tests: a real server when TEST_DATABASE_URL is set (needed for the concurrency tests), else embedded.
-import { addSite, migrate, postgresStore } from "../dist/postgres.js";
+import { addPortal, addSite, migrate, postgresStore } from "../dist/postgres.js";
 
 export const REAL = process.env.TEST_DATABASE_URL;
 
@@ -13,7 +13,7 @@ export async function database() {
     asSite = async ({ role, password }) => { const u = new URL(REAL); u.username = role; u.password = password; return connect(u.toString()); };
     close = async () => { for (const p of pools) await p.end(); };
     await query("drop schema if exists herald cascade");
-    for (const r of await query("select rolname from pg_roles where rolname like 'herald\\_%'")) await query(`drop role "${r.rolname}"`);
+    for (const r of await query("select rolname from pg_roles where rolname like 'herald\\_%' or rolname = 'herald-portal'")) await query(`drop role "${r.rolname}"`);
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const db = new PGlite();
@@ -28,7 +28,7 @@ export async function database() {
     close = () => db.close();
   }
   await migrate(query);
-  return { query, asSite, close, store: postgresStore({ query }), addSite: (s, o) => addSite(query, s, o) };
+  return { query, asSite, close, store: postgresStore({ query }), addSite: (s, o) => addSite(query, s, o), addPortal: (o) => addPortal(query, o) };
 }
 
 export function channel(name, behave = async () => {}, extra = {}) {
