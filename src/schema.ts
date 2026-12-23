@@ -34,7 +34,7 @@ export const schemaStatements: string[] = [
   submission_id uuid not null references herald.submissions (id) on delete cascade,
   site text not null,
   channel text not null,
-  status text not null default 'pending' check (status in ('pending', 'delivered', 'failed', 'unconfirmed')),
+  status text not null default 'pending' check (status in ('pending', 'delivered', 'failed', 'unconfirmed', 'skipped')),
   attempts int not null default 0,
   round int not null default 0,
   last_error text,

@@ -20,8 +20,9 @@ export type Submission = {
 /**
  * pending: will be retried. failed: gave up.
  * unconfirmed: no answer from the service, not retried because another channel delivered and a retry could send twice.
+ * skipped: the channel was switched off before it went out.
  */
-export type DeliveryStatus = "pending" | "delivered" | "failed" | "unconfirmed";
+export type DeliveryStatus = "pending" | "delivered" | "failed" | "unconfirmed" | "skipped";
 
 export type DeliveryUpdate = { channel: string; status: DeliveryStatus; error?: string; retryInMs?: number };
 
@@ -64,6 +65,8 @@ export interface Store {
   enqueueMissing(site: string, channels: string[], spamChannels: string[]): Promise<void>;
   /** Takes deliveries that are due, so that no other run picks up the same ones. */
   claim(site: string, channels: string[], opts: { limit: number; maxAttempts: number }): Promise<ClaimedDelivery[]>;
+  /** Stops waiting deliveries on channels that were switched off in the settings. */
+  skip(site: string, channels: string[]): Promise<void>;
   summary(site: string, since: Date): Promise<Summary>;
   /** Returns the start of the period to report, or null when today's summary was sent or is being sent. */
   claimDigest(site: string, day: string): Promise<{ since: Date } | null>;

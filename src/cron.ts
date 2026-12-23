@@ -111,7 +111,9 @@ export function createCronHandler(opts: CronOptions) {
     const settings = await loadSettings(store, site, { fresh: true });
     const channels = applySettings(configured, settings);
     const result: CronResult = { ok: true, retried: 0, delivered: 0, digest: "not_due", pruned: 0 };
+    const off = configured.map((c) => c.name).filter((n) => !channels.some((c) => c.name === n));
     try {
+      if (off.length) await store.skip(site, off);
       Object.assign(result, await retry(site, channels, settings.spam, Date.now() + budgetMs));
       result.digest = await digest(site, channels, settings.digestHourUtc);
       if (opts.retentionDays) result.pruned = await store.prune(site, opts.retentionDays);

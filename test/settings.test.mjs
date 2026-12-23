@@ -28,6 +28,19 @@ test("switched-off channels are skipped and recipients can be changed", async ()
   assert.equal(tg.sent.length, 0);
 });
 
+test("switching a channel off ends its waiting deliveries, without hiding an undelivered enquiry", async () => {
+  await settings({});
+  const down = () => Promise.reject(new ChannelError("x", 503)), email = channel("email", down), tg = channel("telegram", down);
+  await submit([email, tg]);
+  await settings({ channels: { telegram: { enabled: false } } });
+  await db.query("update herald.submissions set created_at = now() - interval '1 hour'");
+  email.behave = async () => {};
+  await cron([email, tg], { digest: { hourUtc: 0 } });
+  assert.deepEqual((await db.query("select status from herald.deliveries order by channel")).map((r) => r.status), ["pending", "skipped"]);
+  assert.match(email.sent.at(-1).e.title, /1 undelivered/);
+  assert.doesNotMatch(email.sent.at(-1).e.body, /telegram/);
+});
+
 test("switching everything off is ignored", async () => {
   await settings({ channels: { email: { enabled: false } } });
   const email = channel("email");

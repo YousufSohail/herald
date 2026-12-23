@@ -91,6 +91,11 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
       return rows.map((r) => ({ submissionId: r.submission_id, channel: r.channel, attempts: Number(r.attempts), round: Number(r.round), event: r.event, deliveredElsewhere: r.delivered_elsewhere }));
     },
 
+    async skip(site, channels) {
+      await query(`update herald.deliveries set status = 'skipped', leased_until = null
+        where site = $1 and channel = any($2::text[]) and status = 'pending' and (leased_until is null or leased_until <= now())`, [site, channels]);
+    },
+
     async summary(site, since) {
       const undelivered = `from herald.submissions s where s.site = $1 and s.spam is null and s.created_at > now() - interval '30 days'
         and s.created_at < now() - ${LEASE}
@@ -108,7 +113,7 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
                  count(*) filter (where d.status = 'unconfirmed') as unconfirmed,
                  (array_agg(d.last_error order by s.created_at desc) filter (where d.last_error is not null))[1] as last_error
                from herald.deliveries d join herald.submissions s on s.id = d.submission_id
-               where d.site = $1 and d.status <> 'delivered' and s.created_at > now() - interval '30 days'
+               where d.site = $1 and d.status not in ('delivered', 'skipped') and s.created_at > now() - interval '30 days'
                  and (d.leased_until is null or d.leased_until <= now())
                group by d.channel order by d.channel`, [site]),
       ]);
