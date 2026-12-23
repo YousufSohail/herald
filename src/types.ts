@@ -12,6 +12,18 @@ export type HeraldEvent = {
   replyTo?: string;
 };
 
-export type Channel = { name: string; send(e: HeraldEvent): Promise<void> };
+export type SendContext = {
+  /** Aborted when the send times out. Pass it to fetch. */
+  signal?: AbortSignal;
+  /** Stable id of this notification, the same on every retry. Use it as an idempotency key where the service has one. */
+  id?: string;
+};
+
+export type Channel = {
+  name: string;
+  send(e: HeraldEvent, ctx?: SendContext): Promise<void>;
+  /** True when the service drops a repeat of the same ctx.id, so retrying after a timeout can't send twice. */
+  idempotent?: boolean;
+};
 
 export type NotifyResult = { ok: boolean; delivered: string[]; failed: string[] };
