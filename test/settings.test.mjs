@@ -99,6 +99,9 @@ test("the portal can add a site, which then works, but a site can't", async () =
   assert.deepEqual(await three.settings("three"), {});
   await assert.rejects(add(portal, "three"), /already exists/);
   await assert.rejects(add(portal, "four", true), /does not exist/);
+  await db.query('create role "herald_owner" login');
+  await assert.rejects(add(portal, "owner"), /already exists/);
+  await assert.rejects(add(portal, "owner", true), /does not exist/, "can't take over a login that isn't a site's");
   await assert.rejects(add(portal, 'x"; drop'), /Invalid site name/);
   await assert.rejects(portal("select herald.add_site('five', 'weak', false)"), /Invalid password/);
   await assert.rejects(add(site, "six"), /permission denied/);

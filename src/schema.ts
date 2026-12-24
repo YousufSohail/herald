@@ -73,7 +73,8 @@ begin
   if p_password is null or p_password !~ '^[A-Za-z0-9-]{32,100}$' then raise exception 'Invalid password'; end if;
   found := exists (select 1 from pg_roles where rolname = r);
   if found and not p_rotate then raise exception 'Site % already exists', p_site; end if;
-  if not found and p_rotate then raise exception 'Site % does not exist', p_site; end if;
+  -- Only logins this function made. Another one could have a matching name, such as the database owner's.
+  if p_rotate and not exists (select 1 from herald.sites where site = p_site and db_role = r) then raise exception 'Site % does not exist', p_site; end if;
   execute format('%s role %I login password %L', case when found then 'alter' else 'create' end, r, p_password);
   insert into herald.sites (site, db_role) values (p_site, r) on conflict (site) do update set db_role = excluded.db_role;
   execute format('grant usage on schema herald to %I', r);
