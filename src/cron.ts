@@ -3,7 +3,7 @@
 import { channelsFromEnv } from "./channels.js";
 import { deliver, type SendOptions } from "./deliver.js";
 import { MAX_ATTEMPTS, record, toUpdate } from "./dispatch.js";
-import { applySettings, loadSettings, portalChannels, spamChannels, type SpamMode } from "./settings.js";
+import { applySettings, loadSettings, spamChannels, type SpamMode } from "./settings.js";
 import { resolveSite } from "./site.js";
 import type { ClaimedDelivery, Store, Summary, SummaryItem } from "./store.js";
 import type { Channel, HeraldEvent } from "./types.js";
@@ -107,9 +107,8 @@ export function createCronHandler(opts: CronOptions) {
     const site = resolveSite(opts.site);
     if (!site) return Response.json({ ok: false, error: "HERALD_SITE is not set" }, { status: 503 });
 
-    const env = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
+    const configured = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
     const settings = await loadSettings(store, site, { fresh: true });
-    const { channels: configured, problems } = await portalChannels(env, settings, site);
     const channels = applySettings(configured, settings);
     const result: CronResult = { ok: true, retried: 0, delivered: 0, digest: "not_due", pruned: 0 };
     const off = configured.map((c) => c.name).filter((n) => !channels.some((c) => c.name === n));
@@ -119,7 +118,7 @@ export function createCronHandler(opts: CronOptions) {
       result.digest = await digest(site, channels, settings.digestHourUtc);
       const days = settings.retentionDays && settings.retentionDays >= 30 ? settings.retentionDays : opts.retentionDays;
       if (days) result.pruned = await store.prune(site, days);
-      await store.report(site, { channels: configured.map((c) => ({ name: c.name, canChangeRecipient: !!c.withRecipient })), env: env.map((c) => c.name), problems, settingsKey: !!process.env.HERALD_SETTINGS_KEY });
+      await store.report(site, { channels: configured.map((c) => ({ name: c.name, canChangeRecipient: !!c.withRecipient })) });
     } catch (err) {
       result.ok = false;
       result.error = "storage_failed";

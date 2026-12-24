@@ -5,7 +5,7 @@ import { channelsFromEnv } from "./channels.js";
 import { deliver, withTimeout, type SendOptions } from "./deliver.js";
 import { record, toUpdate } from "./dispatch.js";
 import { HONEYPOT, readForm } from "./form.js";
-import { applySettings, loadSettings, portalChannels, spamChannels } from "./settings.js";
+import { applySettings, loadSettings, spamChannels } from "./settings.js";
 import { resolveSite } from "./site.js";
 import type { Store, Submission } from "./store.js";
 import type { Channel, HeraldEvent } from "./types.js";
@@ -128,7 +128,7 @@ export function createContactHandler(opts: ContactOptions = {}) {
     const event: HeraldEvent = { title: `${spam ? "Possible spam · " : ""}${settings.title || title} · ${name}`, body: message || "(no message)", fields, replyTo: email };
 
     const configured = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
-    const all = applySettings(site ? (await portalChannels(configured, settings, site)).channels : configured, settings);
+    const all = applySettings(configured, settings);
     const channels = spam ? spamChannels(all, settings.spam) : all;
 
     const { _t, _elapsed, _id, ...data } = body;

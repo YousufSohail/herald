@@ -128,11 +128,9 @@ Each run:
 
 ## Settings from the portal
 
-The Herald portal (a separate app) can add sites, and for each site set up channels, switch them off, change who receives them, and set the notification title, how suspected spam reaches you, the summary hour and how long enquiries are kept.
+The Herald portal (a separate app) can add sites, and for each site switch channels off, change who receives them, and set the notification title, how suspected spam reaches you, the summary hour and how long enquiries are kept.
 
-Channel keys added there are stored encrypted. Each site needs its own `HERALD_SETTINGS_KEY`, which the portal shows, to read them. The portal's version of a channel replaces the one from the env vars.
-
-**Keep one channel in the env vars as a backup**, normally email. Channels from the portal are in the database, so if the database is down, only the env var ones can still deliver an enquiry. If settings can't be read, Herald uses the last ones it knew, then the env vars. Switching every channel off is ignored.
+Keys stay in the site's env vars, and so do the defaults: if the settings can't be read, Herald uses the last ones it knew, then the env vars. That way enquiries still go out when the database is down. Switching every channel off is ignored.
 
 ## Send anything
 
