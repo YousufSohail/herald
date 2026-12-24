@@ -64,6 +64,25 @@ export const schemaStatements: string[] = [
   `alter table herald.portal_attempts enable row level security`,
   `create or replace function herald.current_site() returns text language sql stable security definer set search_path = pg_catalog
 as $$ select site from herald.sites where db_role = session_user $$`,
+  // Runs with the owner's rights, so that the portal can add sites without being able to do anything else as owner.
+  `create or replace function herald.add_site(p_site text, p_password text, p_rotate boolean) returns text language plpgsql security definer set search_path = pg_catalog
+as $$
+declare r text := 'herald_' || replace(p_site, '-', '_'); found boolean;
+begin
+  if p_site is null or p_site !~ '^[a-z0-9][a-z0-9-]{0,39}$' then raise exception 'Invalid site name'; end if;
+  if p_password is null or p_password !~ '^[A-Za-z0-9-]{32,100}$' then raise exception 'Invalid password'; end if;
+  found := exists (select 1 from pg_roles where rolname = r);
+  if found and not p_rotate then raise exception 'Site % already exists', p_site; end if;
+  if not found and p_rotate then raise exception 'Site % does not exist', p_site; end if;
+  execute format('%s role %I login password %L', case when found then 'alter' else 'create' end, r, p_password);
+  insert into herald.sites (site, db_role) values (p_site, r) on conflict (site) do update set db_role = excluded.db_role;
+  execute format('grant usage on schema herald to %I', r);
+  execute format('grant select (site, settings), update (reported, seen_at) on herald.sites to %I', r);
+  execute format('grant select, insert, delete on herald.submissions to %I', r);
+  execute format('grant select, insert, update on herald.deliveries, herald.digests to %I', r);
+  return r;
+end $$`,
+  `revoke all on function herald.add_site(text, text, boolean) from public`,
   `alter table herald.sites enable row level security`,
   `drop policy if exists own_site_read on herald.sites`,
   `create policy own_site_read on herald.sites for select using (site = (select herald.current_site()))`,
@@ -89,28 +108,16 @@ export async function migrate(query: Query) {
   for (const statement of schemaStatements) await query(statement);
 }
 
-const newPassword = () => {
+export const newPassword = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("") + "-Aa1";
 };
 
 /** Creates a site and a database login that can only reach that site's rows. With rotate, gives an existing login a new password. */
 export async function addSite(query: Query, site: string, opts: { rotate?: boolean } = {}): Promise<{ role: string; password: string }> {
-  // The name goes into SQL that can't take parameters, so this check is also what keeps it safe.
   if (!SITE_NAME.test(site)) throw new Error("Site names use lower-case letters, digits and dashes, 40 at most");
-  const role = `herald_${site.replace(/-/g, "_")}`, password = newPassword();
-  const [existing] = await query(`select 1 from pg_roles where rolname = $1`, [role]);
-  if (existing && !opts.rotate) throw new Error(`Login ${role} already exists. Use --rotate to give it a new password.`);
-  const [taken] = await query(`select site from herald.sites where db_role = $1 and site <> $2`, [role, site]);
-  if (taken) throw new Error(`Login ${role} belongs to the site ${taken.site}. Choose another name.`);
-  await query(`${existing ? "alter" : "create"} role "${role}" login password '${password}'`);
-  await query(`insert into herald.sites (site, db_role) values ($1, $2) on conflict (site) do update set db_role = excluded.db_role`, [site, role]);
-  for (const grant of [
-    `grant usage on schema herald to "${role}"`,
-    `grant select (site, settings), update (reported, seen_at) on herald.sites to "${role}"`,
-    `grant select, insert, delete on herald.submissions to "${role}"`,
-    `grant select, insert, update on herald.deliveries, herald.digests to "${role}"`,
-  ]) await query(grant);
+  const password = newPassword();
+  const [{ role }] = await query(`select herald.add_site($1, $2, $3) as role`, [site, password, !!opts.rotate]);
   return { role, password };
 }
 
@@ -124,6 +131,7 @@ export const portalStatements: string[] = [
   `grant select, update (handled_at, spam) on herald.submissions to "${PORTAL_ROLE}"`,
   `grant select, insert, update on herald.deliveries to "${PORTAL_ROLE}"`,
   `grant select on herald.digests to "${PORTAL_ROLE}"`,
+  `grant execute on function herald.add_site(text, text, boolean) to "${PORTAL_ROLE}"`,
   `grant select, insert, update, delete on herald.portal_attempts to "${PORTAL_ROLE}"`,
   ...["sites", "submissions", "deliveries", "digests", "portal_attempts"].flatMap((t) => [
     `drop policy if exists portal on herald.${t}`,

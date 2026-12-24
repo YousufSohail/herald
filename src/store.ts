@@ -52,7 +52,13 @@ export type Summary = {
   channels: { channel: string; pending: number; failed: number; unconfirmed: number; lastError: string | null }[];
 };
 
-export type SiteReport = { channels: { name: string; canChangeRecipient: boolean }[] };
+export type SiteReport = { channels: { name: string; canChangeRecipient: boolean }[];
+  /** Channels with keys in the site's own env vars, which still work when the database is down. */
+  env: string[];
+  /** Channels set up in the portal that the site can't use, and why. */
+  problems: Record<string, string>;
+  settingsKey: boolean;
+};
 
 export interface Store {
   /**

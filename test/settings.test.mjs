@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
-import { ChannelError, createContactHandler, createCronHandler } from "../dist/index.js";
+import { ChannelError, createContactHandler, createCronHandler, openSecret, sealSecret } from "../dist/index.js";
 import { postgresStore } from "../dist/postgres.js";
 import { channel, cronRequest, database, fast, form, post, read } from "./helpers.mjs";
 
@@ -76,7 +76,7 @@ test("'send again' from the portal uses a new id, and the job reports in", async
   assert.equal((await cron([email])).delivered, 1);
   assert.equal(email.sent[1].id, `${email.sent[0].id}-again-1`);
   const [s] = await portal("select reported, seen_at from herald.sites where site = 'one'");
-  assert.deepEqual(s.reported, { channels: [{ name: "email", canChangeRecipient: false }] });
+  assert.deepEqual(s.reported, { channels: [{ name: "email", canChangeRecipient: false }], env: ["email"], problems: {}, settingsKey: false });
   assert.ok(Date.now() - new Date(s.seen_at) < 60_000);
 });
 
@@ -90,4 +90,46 @@ test("logins are limited: sites can't edit settings, the portal can't edit enqui
   await assert.rejects(portal("delete from herald.submissions"));
   await assert.rejects(portal("select db_role from herald.sites"));
   assert.equal((await portal("select 1 from herald.submissions")).length, 1);
+});
+
+const KEY = "ab".repeat(32);
+
+test("secrets only open with the right key, site and channel", async () => {
+  const sealed = await sealSecret(KEY, "one", "email", "re_secret");
+  assert.doesNotMatch(sealed, /secret/);
+  assert.equal(await openSecret(KEY, "one", "email", sealed), "re_secret");
+  for (const [k, s, c] of [["cd".repeat(32), "one", "email"], [KEY, "two", "email"], [KEY, "one", "telegram"]]) await assert.rejects(openSecret(k, s, c, sealed));
+  await assert.rejects(sealSecret("short", "one", "email", "x"));
+});
+
+test("a channel set up in the portal is used, replaces the env one, and falls back to it when unreadable", async (t) => {
+  const real = globalThis.fetch, calls = [];
+  globalThis.fetch = async (url, init) => { calls.push({ auth: init.headers.Authorization, ...JSON.parse(init.body) }); return Response.json({}); };
+  t.after(() => { globalThis.fetch = real; delete process.env.HERALD_SETTINGS_KEY; });
+  process.env.HERALD_SETTINGS_KEY = KEY;
+  await settings({ title: "Lead", channels: { email: { to: "me@example.com", config: { from: "h@example.com" }, sealed: await sealSecret(KEY, "one", "email", "re_portal") } } });
+  const env = channel("email");
+  await submit([]);
+  await submit([env]);
+  assert.equal(env.sent.length, 0);
+  assert.deepEqual([calls.length, calls[0].auth, calls[0].from, calls[0].to, calls[0].subject], [2, "Bearer re_portal", "h@example.com", ["me@example.com"], "Lead · Ada"]);
+  process.env.HERALD_SETTINGS_KEY = "cd".repeat(32);
+  await submit([env]);
+  assert.equal(env.sent.length, 1);
+  await cron([env]);
+  const [s] = await portal("select reported from herald.sites where site = 'one'");
+  assert.match(s.reported.problems.email, /doesn't match/);
+});
+
+test("the portal can add a site, which then works, but a site can't", async () => {
+  const add = (q, name, rotate = false) => q("select herald.add_site($1, $2, $3) as role", [name, "x".repeat(40), rotate]);
+  const [{ role }] = await add(portal, "three");
+  const three = postgresStore({ query: await db.asSite({ role, password: "x".repeat(40) }) });
+  assert.deepEqual(await three.settings("three"), {});
+  await assert.rejects(add(portal, "three"), /already exists/);
+  await assert.rejects(add(portal, "four", true), /does not exist/);
+  await assert.rejects(add(portal, 'x"; drop'), /Invalid site name/);
+  await assert.rejects(portal("select herald.add_site('five', 'weak', false)"), /Invalid password/);
+  await assert.rejects(add(site, "six"), /permission denied/);
+  await assert.rejects(portal('create role "evil"'), /permission denied/);
 });

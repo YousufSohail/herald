@@ -5,7 +5,7 @@ import { channelsFromEnv } from "./channels.js";
 import { deliver, withTimeout, type SendOptions } from "./deliver.js";
 import { record, toUpdate } from "./dispatch.js";
 import { HONEYPOT, readForm } from "./form.js";
-import { applySettings, loadSettings, spamChannels } from "./settings.js";
+import { applySettings, loadSettings, portalChannels, spamChannels } from "./settings.js";
 import { resolveSite } from "./site.js";
 import type { Store, Submission } from "./store.js";
 import type { Channel, HeraldEvent } from "./types.js";
@@ -117,17 +117,18 @@ export function createContactHandler(opts: ContactOptions = {}) {
     const name = s("name").slice(0, 120), email = s("email"), message = s("message"), page = s("page").slice(0, 300);
     if (!name || email.length > 254 || !EMAIL.test(email) || (requireMessage && !message)) return json({ ok: false, error: "invalid" }, 400);
 
+    const { store } = opts;
+    const site = store ? resolveSite(opts.site) : null;
+    const settings = store && site ? await loadSettings(store, site) : {};
     const spam = spamReason(s, body);
     const fields: Record<string, string> = { From: `${name} <${email}>` };
     for (const [key, label] of Object.entries(extraFields)) { const v = s(key); if (v) fields[label] = v; }
     if (page) fields.Page = page;
     if (spam) fields["Possible spam"] = spam;
-    const event: HeraldEvent = { title: `${spam ? "Possible spam · " : ""}${title} · ${name}`, body: message || "(no message)", fields, replyTo: email };
+    const event: HeraldEvent = { title: `${spam ? "Possible spam · " : ""}${settings.title || title} · ${name}`, body: message || "(no message)", fields, replyTo: email };
 
-    const { store } = opts;
-    const site = store ? resolveSite(opts.site) : null;
-    const settings = store && site ? await loadSettings(store, site) : {};
-    const all = applySettings((typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv(), settings);
+    const configured = (typeof opts.channels === "function" ? opts.channels() : opts.channels) ?? channelsFromEnv();
+    const all = applySettings(site ? (await portalChannels(configured, settings, site)).channels : configured, settings);
     const channels = spam ? spamChannels(all, settings.spam) : all;
 
     const { _t, _elapsed, _id, ...data } = body;

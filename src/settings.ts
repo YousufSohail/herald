@@ -1,16 +1,23 @@
-// Per-site settings, edited in the Herald portal and stored in herald.sites. Env vars hold the keys and the
-// defaults; settings can only switch channels off or change who receives them.
+// Per-site settings, edited in the Herald portal and stored in herald.sites. Channels come from env vars, from the
+// portal, or both: the portal's version wins, and the env vars are the backup when the database can't be reached.
+import { buildChannel, type ChannelConfig } from "./channels.js";
 import { withTimeout } from "./deliver.js";
+import { openSecret } from "./secrets.js";
 import type { Store } from "./store.js";
 import type { Channel } from "./types.js";
 
 export type SpamMode = "email" | "digest" | "all";
 
 export type SiteSettings = {
-  channels?: Record<string, { enabled?: boolean; to?: string }>;
+  /** sealed is the channel's key, encrypted with HERALD_SETTINGS_KEY. Without it, only an env var channel is adjusted. */
+  channels?: Record<string, { enabled?: boolean; to?: string; config?: ChannelConfig; sealed?: string }>;
   /** Suspected spam: by email only (default), only listed in the daily summary, or like any other enquiry. */
   spam?: SpamMode;
   digestHourUtc?: number;
+  /** Start of the notification title. */
+  title?: string;
+  /** Delete old enquiries after this many days, at least 30. */
+  retentionDays?: number;
 };
 
 const TTL = 60_000;
@@ -30,6 +37,25 @@ export async function loadSettings(store: Store, site: string, opts: { fresh?: b
     console.error("[herald] could not load settings:", err instanceof Error ? err.message : err);
     return known?.value ?? {};
   }
+}
+
+/** Adds the channels set up in the portal to those from the env vars. A channel that can't be read is left as it was. */
+export async function portalChannels(env: Channel[], settings: SiteSettings, site: string, key = process.env.HERALD_SETTINGS_KEY) {
+  const channels = [...env], problems: Record<string, string> = {};
+  for (const [name, c] of Object.entries(settings.channels ?? {})) {
+    if (!c?.sealed) continue;
+    try {
+      if (!key) throw new Error("HERALD_SETTINGS_KEY is not set on this site");
+      const secret = await openSecret(key, site, name, c.sealed).catch(() => { throw new Error("HERALD_SETTINGS_KEY doesn't match the portal"); });
+      const channel = buildChannel(name, secret, { ...c.config, to: c.to });
+      const i = channels.findIndex((x) => x.name === name);
+      if (i < 0) channels.push(channel); else channels[i] = channel;
+    } catch (err) {
+      problems[name] = err instanceof Error ? err.message : String(err);
+      console.error(`[herald] channel ${name} from the portal is not usable: ${problems[name]}`);
+    }
+  }
+  return { channels, problems };
 }
 
 export function applySettings(channels: Channel[], settings: SiteSettings): Channel[] {

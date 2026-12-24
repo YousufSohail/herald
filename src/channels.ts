@@ -143,6 +143,22 @@ export function whatsappCallMeBot(phone: string, apiKey: string): Channel {
   };
 }
 
+/** Settings of a channel added in the portal: who receives it, plus what the service needs. The key comes separately. */
+export type ChannelConfig = { to?: string; from?: string; phoneNumberId?: string; template?: string; language?: string };
+
+/** Builds a channel by name. Throws when something is missing. */
+export function buildChannel(name: string, secret: string, c: ChannelConfig): Channel {
+  const need = (k: keyof ChannelConfig) => { const v = c[k]?.trim(); if (!v) throw new Error(`${name}: "${k}" is missing`); return v; };
+  if (!secret) throw new Error(`${name}: the key is missing`);
+  switch (name) {
+    case "email": return resendEmail(secret, need("to"), need("from"));
+    case "whatsapp-cloud": return whatsappCloud({ token: secret, phoneNumberId: need("phoneNumberId"), to: need("to"), template: need("template"), language: c.language?.trim() || undefined });
+    case "telegram": return telegram(secret, need("to"));
+    case "whatsapp": return whatsappCallMeBot(need("to"), secret);
+    default: throw new Error(`Unknown channel "${name}"`);
+  }
+}
+
 type Env = Record<string, string | undefined>;
 
 /** Every channel whose env vars are set. HERALD_* names, with the older CONTACT_* names as fallback. */
