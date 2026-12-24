@@ -18,7 +18,7 @@
     "type": "git",
     "url": "git+https://github.com/YousufSohail/herald.git"
   },
-  "homepage": "https://github.com/YousufSohail/herald#readme",
+  "homepage": "https://herald.yousufsohail.com",
   "type": "module",
   "files": [
     "dist"

@@ -73,17 +73,17 @@ What the visitor sees:
 
 One Postgres database can serve all your sites. Each site gets its own login that can only reach its own rows. It can't delete enquiries newer than 29 days.
 
-Run this once, on your computer, with the database owner's connection string. Sites never need that one.
+Run this once in the project where you installed Herald, with the database owner's connection string. Sites never need that one. Keep the `--no`: without it, and without Herald installed, npx would download an unrelated package that is also called herald.
 
 ```bash
 export HERALD_ADMIN_DATABASE_URL="postgres://owner:...@.../..."
-npx herald setup                # create or update the tables
-npx herald add-site my-site     # prints HERALD_SITE and HERALD_DATABASE_URL for that site
+npx --no herald setup                # create or update the tables
+npx --no herald add-site my-site     # prints HERALD_SITE and HERALD_DATABASE_URL for that site
 ```
 
-For the Herald portal, `npx herald add-portal` prints its own login, which can read every site but only change settings, flags and deliveries.
+For the Herald portal, `npx --no herald add-portal` prints its own login, which can read every site but only change settings, flags and deliveries.
 
-`npx herald add-site my-site --rotate` replaces a site's password. `npx herald sql` prints the table set-up instead of running it. Tables live in their own `herald` schema.
+`npx --no herald add-site my-site --rotate` replaces a site's password. `npx --no herald sql` prints the table set-up instead of running it. Tables live in their own `herald` schema.
 
 `postgresStore()` reads `HERALD_DATABASE_URL`, then `DATABASE_URL`, and uses Neon's HTTP driver. For any other Postgres, pass a driver:
 
