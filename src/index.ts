@@ -5,4 +5,4 @@ export { resendEmail, whatsappCloud, telegram, whatsappCallMeBot, channelsFromEn
 export { ChannelError, type SendOptions } from "./deliver.js";
 export type { HeraldEvent, Channel, NotifyResult, SendContext } from "./types.js";
 export type { Store, Submission, ClaimedDelivery, DeliveryStatus, DeliveryUpdate, Summary, SummaryItem, SiteReport } from "./store.js";
-export type { SiteSettings, SpamMode } from "./settings.js";
+export type { SiteSettings, SpamMode, DigestMode } from "./settings.js";

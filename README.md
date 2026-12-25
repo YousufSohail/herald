@@ -119,6 +119,7 @@ Each run:
 
 - **Retries undelivered notifications** after 5, 10, 20 minutes and so on up to every 6 hours, for 14 attempts, about two days.
 - **Sends one summary a day**, on the first run after 05:00 UTC (`digest: { hourUtc: 5 }`), even when there is nothing new. If it stops coming, something is broken. If email fails, it goes to your other channels.
+- **Or only when something is wrong:** with `digest: "problems"`, it emails you when an enquiry hasn't reached you after 30 minutes, or a channel keeps failing. Once a day at most, and nothing otherwise. You give up the daily sign that Herald itself is running.
 - **Emails you once a day** if it can't reach the database.
 - **Deletes old enquiries**, only if you set `retentionDays` (30 or more). Undelivered ones are kept.
 
@@ -128,7 +129,7 @@ Each run:
 
 ## Settings from the portal
 
-The Herald portal (a separate app) can add sites, and for each site switch channels off, change who receives them, and set the notification title, how suspected spam reaches you, the summary hour and how long enquiries are kept.
+The Herald portal (a separate app) can add sites, and for each site switch channels off, change who receives them, and set the notification title, how suspected spam reaches you, which summaries to send and when, and how long enquiries are kept.
 
 Keys stay in the site's env vars, and so do the defaults: if the settings can't be read, Herald uses the last ones it knew, then the env vars. That way enquiries still go out when the database is down. Switching every channel off is ignored.
 

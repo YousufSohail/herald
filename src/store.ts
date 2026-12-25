@@ -45,14 +45,14 @@ export type Summary = {
   spamItems: SummaryItem[];
   /** The newest real enquiries of the period, at most 20. */
   recent: SummaryItem[];
-  /** Enquiries of the last 30 days that no channel has delivered. At most 20 listed. */
+  /** Unanswered enquiries of the last 30 days that no channel has delivered. At most 20 listed. */
   undelivered: number;
   undeliveredItems: SummaryItem[];
   /** Problems per channel, last 30 days. */
   channels: { channel: string; pending: number; failed: number; unconfirmed: number; lastError: string | null }[];
 };
 
-export type SiteReport = { channels: { name: string; canChangeRecipient: boolean }[] };
+export type SiteReport = { channels: { name: string; canChangeRecipient: boolean }[]; version?: string };
 
 export interface Store {
   /**
@@ -68,6 +68,11 @@ export interface Store {
   /** Stops waiting deliveries on channels that were switched off in the settings. */
   skip(site: string, channels: string[]): Promise<void>;
   summary(site: string, since: Date): Promise<Summary>;
+  /**
+   * True when an unanswered enquiry hasn't reached you after 30 minutes, or a recent delivery keeps failing.
+   * Used for problems-only summaries. Without it, Herald looks at summary().undelivered.
+   */
+  hasProblems?(site: string): Promise<boolean>;
   /** Returns the start of the period to report, or null when today's summary was sent or is being sent. */
   claimDigest(site: string, day: string): Promise<{ since: Date } | null>;
   finishDigest(site: string, day: string, sent: boolean): Promise<void>;

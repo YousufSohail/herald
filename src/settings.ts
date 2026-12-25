@@ -6,11 +6,16 @@ import type { Channel } from "./types.js";
 
 export type SpamMode = "email" | "digest" | "all";
 
+/** daily: one summary a day. problems: only when an enquiry hasn't reached you. */
+export type DigestMode = "daily" | "problems" | "off";
+
 export type SiteSettings = {
   channels?: Record<string, { enabled?: boolean; to?: string }>;
   /** Suspected spam: by email only (default), only listed in the daily summary, or like any other enquiry. */
   spam?: SpamMode;
   digestHourUtc?: number;
+  /** Which summary emails to send. Default daily. */
+  digest?: DigestMode;
   /** Start of the notification title. */
   title?: string;
   /** Delete old enquiries after this many days, at least 30. */

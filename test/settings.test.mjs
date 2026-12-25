@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { ChannelError, createContactHandler, createCronHandler } from "../dist/index.js";
 import { postgresStore } from "../dist/postgres.js";
+import { VERSION } from "../dist/version.js";
+import { readFileSync } from "node:fs";
 import { channel, cronRequest, database, fast, form, post, read } from "./helpers.mjs";
 
 let db, site, portal;
@@ -76,7 +78,7 @@ test("'send again' from the portal uses a new id, and the job reports in", async
   assert.equal((await cron([email])).delivered, 1);
   assert.equal(email.sent[1].id, `${email.sent[0].id}-again-1`);
   const [s] = await portal("select reported, seen_at from herald.sites where site = 'one'");
-  assert.deepEqual(s.reported, { channels: [{ name: "email", canChangeRecipient: false }] });
+  assert.deepEqual(s.reported, { channels: [{ name: "email", canChangeRecipient: false }], version: VERSION });
   assert.ok(Date.now() - new Date(s.seen_at) < 60_000);
 });
 
@@ -115,4 +117,46 @@ test("the title can be changed, and old enquiries deleted, from the portal", asy
   assert.equal(email.sent[0].e.title, "Lead · Ada");
   await db.query("update herald.submissions set created_at = now() - interval '100 days'");
   assert.equal((await cron([email])).pruned, 1);
+});
+
+test("the reported version is the package version", () => {
+  assert.equal(VERSION, JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);
+});
+
+test("problems only: silent when all is well, one email a day when an enquiry hasn't arrived", async () => {
+  // 24 is what the portal saves so that 0.2.0, which doesn't know "problems", stays quiet.
+  await settings({ digest: "problems", digestHourUtc: 24 });
+  const on = { digest: undefined }, broken = channel("telegram", () => Promise.reject(new ChannelError("telegram 401", 401))), email = channel("email");
+  const age = (t) => db.query("update herald.submissions set created_at = now() - $1::interval", [t]);
+  await submit([email]);
+  await age("2 hours");
+  assert.equal((await cron([email], on)).digest, "no_problems");
+  await submit([broken], { ...form, name: "Lost" });
+  assert.equal((await cron([email], on)).digest, "no_problems", "too early to worry");
+  await age("40 minutes");
+  assert.equal((await cron([email], on)).digest, "sent");
+  assert.equal(email.sent.length, 2);
+  assert.match(email.sent[1].e.title, /Problem · one: 1 enquiry hasn't reached you/);
+  assert.match(email.sent[1].e.body, /Lost <ada@example.com>[^]*telegram: 1 waiting \(telegram 401\)/);
+  assert.equal((await cron([email], on)).digest, "not_due", "once a day");
+  await db.query("truncate herald.digests");
+  await portal("update herald.submissions set handled_at = now()");
+  assert.equal((await cron([email], on)).digest, "no_problems", "answered");
+});
+
+test("problems only: a channel that keeps failing counts, even if another one delivered", async () => {
+  const email = channel("email"), wa = channel("whatsapp-cloud", () => Promise.reject(new ChannelError("whatsapp-cloud 401 Token expired", 401)));
+  await submit([email, wa]);
+  assert.equal((await cron([email, wa], { digest: "problems" })).digest, "no_problems");
+  await db.query("update herald.deliveries set attempts = 3 where channel = 'whatsapp-cloud'");
+  assert.equal((await cron([email, wa], { digest: "problems" })).digest, "sent");
+  assert.match(email.sent.at(-1).e.title, /a channel isn't working/);
+});
+
+test("summaries can be off, and code that says off wins", async () => {
+  await settings({ digest: "off" });
+  assert.equal((await cron([channel("email")], { digest: { hourUtc: 0 } })).digest, "off");
+  await settings({ digest: "daily", digestHourUtc: 0 });
+  assert.equal((await cron([channel("email")])).digest, "off");
+  assert.equal((await cron([channel("email")], { digest: undefined })).digest, "sent");
 });

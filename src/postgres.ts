@@ -97,7 +97,7 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
     },
 
     async summary(site, since) {
-      const undelivered = `from herald.submissions s where s.site = $1 and s.spam is null and s.created_at > now() - interval '30 days'
+      const undelivered = `from herald.submissions s where s.site = $1 and s.spam is null and s.handled_at is null and s.created_at > now() - interval '30 days'
         and s.created_at < now() - ${LEASE}
         and not exists (select 1 from herald.deliveries d where d.submission_id = s.id and d.status = 'delivered')`;
       const [counts, recent, spamItems, missing, missingItems, channels] = await Promise.all([
@@ -122,6 +122,20 @@ export function postgresStore(opts: PostgresOptions = {}): Store {
         undelivered: Number(missing[0].n), undeliveredItems: missingItems.map(item),
         channels: channels.map((c) => ({ channel: c.channel, pending: Number(c.pending), failed: Number(c.failed), unconfirmed: Number(c.unconfirmed), lastError: c.last_error })),
       };
+    },
+
+    async hasProblems(site) {
+      const [row] = await query(
+        `select exists (
+           select 1 from herald.submissions s where s.site = $1 and s.spam is null and s.handled_at is null
+             and s.created_at between now() - interval '30 days' and now() - interval '30 minutes'
+             and not exists (select 1 from herald.deliveries d where d.submission_id = s.id and d.status = 'delivered')
+         ) or exists (
+           select 1 from herald.submissions s join herald.deliveries d on d.submission_id = s.id
+           where s.site = $1 and s.spam is null and s.handled_at is null and s.created_at > now() - interval '3 days'
+             and (d.status in ('failed', 'unconfirmed') or (d.status = 'pending' and d.attempts >= 3 and d.last_error is not null))
+         ) as problems`, [site]);
+      return row.problems;
     },
 
     async claimDigest(site, day) {

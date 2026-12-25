@@ -1,6 +1,6 @@
 {
   "name": "@yousufsohail/herald",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Contact form enquiries that never get lost: saved in Postgres first, then sent by email, WhatsApp or Telegram with retries. Also alerts and daily summaries.",
   "keywords": [
     "nextjs",
